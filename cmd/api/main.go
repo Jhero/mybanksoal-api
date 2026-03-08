@@ -1,9 +1,9 @@
 package main
 
 import (
-	"context"
+	// "context"
 	"log"
-	"strings"
+	// "strings"
 
 	"github.com/casbin/casbin/v3" // Use v3
 	"github.com/casbin/casbin/v3/model"
@@ -11,9 +11,9 @@ import (
 	"github.com/go-playground/validator/v10"
 	"github.com/labstack/echo/v4"
 	echoMiddleware "github.com/labstack/echo/v4/middleware"
-	"github.com/getkin/kin-openapi/openapi3"
-	"github.com/getkin/kin-openapi/openapi3filter"
-	oapiMiddleware "github.com/oapi-codegen/echo-middleware"
+	// "github.com/getkin/kin-openapi/openapi3"
+	// "github.com/getkin/kin-openapi/openapi3filter"
+	// oapiMiddleware "github.com/oapi-codegen/echo-middleware"
 	"github.com/jovan/mybanksoal-api/config"
 	// "github.com/jovan/mybanksoal-api/internal/entity"
 	"github.com/jovan/mybanksoal-api/internal/handler"
@@ -144,28 +144,28 @@ m = r.sub == p.sub && keyMatch2(r.obj, p.obj) && r.act == p.act
 	}
 
 	// Load OpenAPI spec for validation
-	swagger, err := openapi3.NewLoader().LoadFromFile("api.yml")
-	if err != nil {
-		log.Printf("Warning: Failed to load api.yml for validation: %v", err)
-	} else {
-		// Enable OpenAPI Validation Middleware
-		// Skip validation for docs and swagger-ui
-		options := &oapiMiddleware.Options{
-			Options: openapi3filter.Options{
-				AuthenticationFunc: func(c context.Context, input *openapi3filter.AuthenticationInput) error {
-					return nil // Skip auth validation here, handled by custom middleware
-				},
-			},
-			Skipper: func(c echo.Context) bool {
-				path := c.Request().URL.Path
-				// In production, docs are disabled, so we don't need to skip validation for them,
-				// but skipping doesn't hurt.
-				return strings.HasPrefix(path, "/docs") || path == "/api.yml"
-			},
-		}
-		e.Use(oapiMiddleware.OapiRequestValidatorWithOptions(swagger, options))
-		log.Println("OpenAPI Validation Middleware Enabled")
-	}
+	// swagger, err := openapi3.NewLoader().LoadFromFile("api.yml")
+	// if err != nil {
+	// 	log.Printf("Warning: Failed to load api.yml for validation: %v", err)
+	// } else {
+	// 	// Enable OpenAPI Validation Middleware
+	// 	// Skip validation for docs and swagger-ui
+	// 	options := &oapiMiddleware.Options{
+	// 		Options: openapi3filter.Options{
+	// 			AuthenticationFunc: func(c context.Context, input *openapi3filter.AuthenticationInput) error {
+	// 				return nil // Skip auth validation here, handled by custom middleware
+	// 			},
+	// 		},
+	// 		Skipper: func(c echo.Context) bool {
+	// 			path := c.Request().URL.Path
+	// 			// In production, docs are disabled, so we don't need to skip validation for them,
+	// 			// but skipping doesn't hurt.
+	// 			return strings.HasPrefix(path, "/docs") || path == "/api.yml"
+	// 		},
+	// 	}
+	// 	// e.Use(oapiMiddleware.OapiRequestValidatorWithOptions(swagger, options))
+	// 	log.Println("OpenAPI Validation Middleware DISABLED")
+	// }
 
 	// Routes
 	auth := e.Group("/auth")

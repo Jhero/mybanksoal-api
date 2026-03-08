@@ -35,10 +35,20 @@ func (h *LevelHandler) SubmitLevel(c echo.Context) error {
 }
 
 func (h *LevelHandler) GetLeaderboard(c echo.Context) error {
-	leaderboard, err := h.useCase.GetLeaderboard()
+	page, _ := strconv.Atoi(c.QueryParam("page"))
+	limit, _ := strconv.Atoi(c.QueryParam("limit"))
+	if page < 1 {
+		page = 1
+	}
+	if limit < 1 {
+		limit = 10
+	}
+	offset := (page - 1) * limit
+
+	leaderboard, total, err := h.useCase.GetLeaderboard(offset, limit)
 	if err != nil {
 		return response.Error(c, http.StatusInternalServerError, err.Error(), "")
 	}
 
-	return response.Success(c, http.StatusOK, "Leaderboard fetched successfully", leaderboard)
+	return response.SuccessWithPagination(c, http.StatusOK, "Leaderboard fetched successfully", leaderboard, page, limit, total)
 }

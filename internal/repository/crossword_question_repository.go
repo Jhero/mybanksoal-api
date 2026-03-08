@@ -7,7 +7,7 @@ import (
 
 type CrosswordQuestionRepository interface {
 	Create(question *entity.CrosswordQuestion) error
-	FindAll(levelID uint) ([]entity.CrosswordQuestion, error)
+	FindAll(levelID uint, offset, limit int) ([]entity.CrosswordQuestion, int64, error)
 	FindByID(id uint) (*entity.CrosswordQuestion, error)
 	Update(question *entity.CrosswordQuestion) error
 	Delete(id uint) error
@@ -33,14 +33,20 @@ func (r *crosswordQuestionRepository) Create(question *entity.CrosswordQuestion)
 	return r.db.Create(question).Error
 }
 
-func (r *crosswordQuestionRepository) FindAll(levelID uint) ([]entity.CrosswordQuestion, error) {
+func (r *crosswordQuestionRepository) FindAll(levelID uint, offset, limit int) ([]entity.CrosswordQuestion, int64, error) {
 	var questions []entity.CrosswordQuestion
+	var total int64
 	query := r.db.Model(&entity.CrosswordQuestion{})
 	if levelID != 0 {
 		query = query.Where("level_id = ?", levelID)
 	}
-	err := query.Find(&questions).Error
-	return questions, err
+	
+	if err := query.Count(&total).Error; err != nil {
+		return nil, 0, err
+	}
+
+	err := query.Offset(offset).Limit(limit).Find(&questions).Error
+	return questions, total, err
 }
 
 func (r *crosswordQuestionRepository) FindByID(id uint) (*entity.CrosswordQuestion, error) {

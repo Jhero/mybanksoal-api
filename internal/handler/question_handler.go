@@ -183,13 +183,17 @@ func (h *QuestionHandler) GetByID(c echo.Context) error {
 //   200: successResponse
 //   500: errorResponse
 func (h *QuestionHandler) GetAll(c echo.Context) error {
-	offset, _ := strconv.Atoi(c.QueryParam("offset"))
+	page, _ := strconv.Atoi(c.QueryParam("page"))
 	limit, _ := strconv.Atoi(c.QueryParam("limit"))
-	if limit == 0 {
+	if page < 1 {
+		page = 1
+	}
+	if limit < 1 {
 		limit = 10
 	}
+	offset := (page - 1) * limit
 
-	questions, err := h.questionUseCase.GetAll(offset, limit)
+	questions, total, err := h.questionUseCase.GetAll(offset, limit)
 	if err != nil {
 		return response.Error(c, http.StatusInternalServerError, "Failed to fetch questions", err.Error())
 	}
@@ -202,5 +206,5 @@ func (h *QuestionHandler) GetAll(c echo.Context) error {
 		}
 	}
 
-	return response.Success(c, http.StatusOK, "Questions fetched successfully", questions)
+	return response.SuccessWithPagination(c, http.StatusOK, "Questions fetched successfully", questions, page, limit, total)
 }

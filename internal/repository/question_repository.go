@@ -10,7 +10,7 @@ type QuestionRepository interface {
 	Update(question *entity.Question) error
 	Delete(id uint) error
 	FindByID(id uint) (*entity.Question, error)
-	FindAll(offset, limit int) ([]entity.Question, error)
+	FindAll(offset, limit int) ([]entity.Question, int64, error)
 }
 
 type questionRepository struct {
@@ -50,10 +50,16 @@ func (r *questionRepository) FindByID(id uint) (*entity.Question, error) {
 	return &question, nil
 }
 
-func (r *questionRepository) FindAll(offset, limit int) ([]entity.Question, error) {
+func (r *questionRepository) FindAll(offset, limit int) ([]entity.Question, int64, error) {
 	var questions []entity.Question
-	if err := r.db.Preload("User").Offset(offset).Limit(limit).Find(&questions).Error; err != nil {
-		return nil, err
+	var total int64
+	
+	if err := r.db.Model(&entity.Question{}).Count(&total).Error; err != nil {
+		return nil, 0, err
 	}
-	return questions, nil
+
+	if err := r.db.Preload("User").Offset(offset).Limit(limit).Find(&questions).Error; err != nil {
+		return nil, 0, err
+	}
+	return questions, total, nil
 }

@@ -11,14 +11,14 @@ type LeaderboardEntry struct {
 }
 
 type LevelRepository interface {
-	FindAll() ([]entity.Level, error)
+	FindAll(offset, limit int) ([]entity.Level, int64, error)
 	FindByID(id uint) (*entity.Level, error)
 	Create(level *entity.Level) error
 	Update(level *entity.Level) error
 	Delete(id uint) error
 	FindScore(userID, levelID uint) (*entity.UserLevelScore, error)
 	SaveScore(score *entity.UserLevelScore) error
-	GetLeaderboard() ([]LeaderboardEntry, error)
+	GetLeaderboard(offset, limit int) ([]LeaderboardEntry, int64, error)
 }
 
 type levelRepository struct {
@@ -29,11 +29,17 @@ func NewLevelRepository(db *gorm.DB) LevelRepository {
 	return &levelRepository{db}
 }
 
-func (r *levelRepository) FindAll() ([]entity.Level, error) {
+func (r *levelRepository) FindAll(offset, limit int) ([]entity.Level, int64, error) {
 	var levels []entity.Level
+	var total int64
+	
+	if err := r.db.Model(&entity.Level{}).Count(&total).Error; err != nil {
+		return nil, 0, err
+	}
+
 	// Preload Questions
-	err := r.db.Preload("Questions").Find(&levels).Error
-	return levels, err
+	err := r.db.Preload("Questions").Offset(offset).Limit(limit).Find(&levels).Error
+	return levels, total, err
 }
 
 func (r *levelRepository) FindByID(id uint) (*entity.Level, error) {
@@ -70,14 +76,23 @@ func (r *levelRepository) SaveScore(score *entity.UserLevelScore) error {
 	return r.db.Save(score).Error
 }
 
-func (r *levelRepository) GetLeaderboard() ([]LeaderboardEntry, error) {
+func (r *levelRepository) GetLeaderboard(offset, limit int) ([]LeaderboardEntry, int64, error) {
 	var entries []LeaderboardEntry
-	err := r.db.Table("user_level_scores").
+	var total int64
+
+	// Count distinct users who have scores
+	err := r.db.Model(&entity.UserLevelScore{}).Distinct("user_id").Count(&total).Error
+	if err != nil {
+		return nil, 0, err
+	}
+
+	err = r.db.Table("user_level_scores").
 		Select("users.username, SUM(user_level_scores.score) as total_score").
 		Joins("JOIN users ON users.id = user_level_scores.user_id").
 		Group("users.username").
 		Order("total_score DESC").
-		Limit(10).
+		Offset(offset).
+		Limit(limit).
 		Scan(&entries).Error
-	return entries, err
+	return entries, total, err
 }

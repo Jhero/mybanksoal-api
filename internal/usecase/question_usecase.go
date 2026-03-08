@@ -13,7 +13,7 @@ type QuestionUseCase interface {
 	UpdateStatus(id uint, status entity.QuestionStatus) (*entity.Question, error)
 	Delete(id uint) error
 	GetByID(id uint) (*entity.Question, error)
-	GetAll(offset, limit int) ([]entity.Question, error)
+	GetAll(offset, limit int) ([]entity.Question, int64, error)
 }
 
 type questionUseCase struct {
@@ -93,6 +93,6 @@ func (u *questionUseCase) GetByID(id uint) (*entity.Question, error) {
 	return u.questionRepo.FindByID(id)
 }
 
-func (u *questionUseCase) GetAll(offset, limit int) ([]entity.Question, error) {
+func (u *questionUseCase) GetAll(offset, limit int) ([]entity.Question, int64, error) {
 	return u.questionRepo.FindAll(offset, limit)
 }

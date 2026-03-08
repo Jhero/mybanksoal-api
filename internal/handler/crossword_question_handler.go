@@ -74,12 +74,22 @@ func (h *CrosswordQuestionHandler) GetAll(c echo.Context) error {
 		}
 	}
 
-	questions, err := h.useCase.GetQuestions(uint(levelID))
+	page, _ := strconv.Atoi(c.QueryParam("page"))
+	limit, _ := strconv.Atoi(c.QueryParam("limit"))
+	if page < 1 {
+		page = 1
+	}
+	if limit < 1 {
+		limit = 10
+	}
+	offset := (page - 1) * limit
+
+	questions, total, err := h.useCase.GetQuestions(uint(levelID), offset, limit)
 	if err != nil {
 		return response.Error(c, http.StatusInternalServerError, "Failed to fetch questions", err.Error())
 	}
 
-	return response.Success(c, http.StatusOK, "Crossword questions fetched successfully", questions)
+	return response.SuccessWithPagination(c, http.StatusOK, "Crossword questions fetched successfully", questions, page, limit, total)
 }
 
 func (h *CrosswordQuestionHandler) GetByID(c echo.Context) error {

@@ -7,7 +7,7 @@ import (
 
 type CrosswordQuestionUseCase interface {
 	CreateQuestion(question *entity.CrosswordQuestion) error
-	GetQuestions(levelID uint) ([]entity.CrosswordQuestion, error)
+	GetQuestions(levelID uint, offset, limit int) ([]entity.CrosswordQuestion, int64, error)
 	GetQuestion(id uint) (*entity.CrosswordQuestion, error)
 	UpdateQuestion(id uint, updates map[string]interface{}) (*entity.CrosswordQuestion, error)
 	DeleteQuestion(id uint) error
@@ -25,8 +25,8 @@ func (u *crosswordQuestionUseCase) CreateQuestion(question *entity.CrosswordQues
 	return u.repo.Create(question)
 }
 
-func (u *crosswordQuestionUseCase) GetQuestions(levelID uint) ([]entity.CrosswordQuestion, error) {
-	return u.repo.FindAll(levelID)
+func (u *crosswordQuestionUseCase) GetQuestions(levelID uint, offset, limit int) ([]entity.CrosswordQuestion, int64, error) {
+	return u.repo.FindAll(levelID, offset, limit)
 }
 
 func (u *crosswordQuestionUseCase) GetQuestion(id uint) (*entity.CrosswordQuestion, error) {

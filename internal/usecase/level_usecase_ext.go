@@ -52,6 +52,6 @@ func (u *levelUseCase) SubmitLevel(userID, levelID uint, answers map[int]string)
 	return newScore, nil
 }
 
-func (u *levelUseCase) GetLeaderboard() ([]repository.LeaderboardEntry, error) {
-	return u.repo.GetLeaderboard()
+func (u *levelUseCase) GetLeaderboard(offset, limit int) ([]repository.LeaderboardEntry, int64, error) {
+	return u.repo.GetLeaderboard(offset, limit)
 }

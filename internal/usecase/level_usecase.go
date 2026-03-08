@@ -6,14 +6,14 @@ import (
 )
 
 type LevelUseCase interface {
-	GetLevels() ([]entity.Level, error)
+	GetLevels(offset, limit int) ([]entity.Level, int64, error)
 	GetLevelByID(id uint) (*entity.Level, error)
 	CreateLevel(name string) (*entity.Level, error)
 	BulkCreateLevels(levels []entity.Level) error
 	UpdateLevel(id uint, name string) (*entity.Level, error)
 	DeleteLevel(id uint) error
 	SubmitLevel(userID, levelID uint, answers map[int]string) (*entity.UserLevelScore, error)
-	GetLeaderboard() ([]repository.LeaderboardEntry, error)
+	GetLeaderboard(offset, limit int) ([]repository.LeaderboardEntry, int64, error)
 }
 
 type levelUseCase struct {
@@ -24,8 +24,8 @@ func NewLevelUseCase(repo repository.LevelRepository) LevelUseCase {
 	return &levelUseCase{repo}
 }
 
-func (u *levelUseCase) GetLevels() ([]entity.Level, error) {
-	return u.repo.FindAll()
+func (u *levelUseCase) GetLevels(offset, limit int) ([]entity.Level, int64, error) {
+	return u.repo.FindAll(offset, limit)
 }
 
 func (u *levelUseCase) GetLevelByID(id uint) (*entity.Level, error) {

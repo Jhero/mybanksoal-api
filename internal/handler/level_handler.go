@@ -20,11 +20,21 @@ func NewLevelHandler(u usecase.LevelUseCase) *LevelHandler {
 
 // GetLevels returns all levels with their crosswords
 func (h *LevelHandler) GetLevels(c echo.Context) error {
-	levels, err := h.useCase.GetLevels()
+	page, _ := strconv.Atoi(c.QueryParam("page"))
+	limit, _ := strconv.Atoi(c.QueryParam("limit"))
+	if page < 1 {
+		page = 1
+	}
+	if limit < 1 {
+		limit = 10
+	}
+	offset := (page - 1) * limit
+
+	levels, total, err := h.useCase.GetLevels(offset, limit)
 	if err != nil {
 		return response.Error(c, http.StatusInternalServerError, err.Error(), "")
 	}
-	return response.Success(c, http.StatusOK, "Levels fetched successfully", levels)
+	return response.SuccessWithPagination(c, http.StatusOK, "Levels fetched successfully", levels, page, limit, total)
 }
 
 func (h *LevelHandler) GetLevel(c echo.Context) error {
@@ -117,6 +127,90 @@ type ImportLevelsRequest struct {
 	Levels []ImportLevelItem `json:"levels"`
 }
 
+func autoLayoutQuestions(questions []entity.CrosswordQuestion, width, height int) []entity.CrosswordQuestion {
+	grid := make([][]rune, height)
+	for i := range grid {
+		grid[i] = make([]rune, width)
+	}
+	fitsAcross := func(answer string, r, c int) bool {
+		if c+len(answer) > width {
+			return false
+		}
+		for i := 0; i < len(answer); i++ {
+			ch := rune(answer[i])
+			cell := grid[r][c+i]
+			if cell != 0 && cell != ch {
+				return false
+			}
+		}
+		return true
+	}
+	placeAcross := func(answer string, r, c int) {
+		for i := 0; i < len(answer); i++ {
+			grid[r][c+i] = rune(answer[i])
+		}
+	}
+	fitsDown := func(answer string, r, c int) bool {
+		if r+len(answer) > height {
+			return false
+		}
+		for i := 0; i < len(answer); i++ {
+			ch := rune(answer[i])
+			cell := grid[r+i][c]
+			if cell != 0 && cell != ch {
+				return false
+			}
+		}
+		return true
+	}
+	placeDown := func(answer string, r, c int) {
+		for i := 0; i < len(answer); i++ {
+			grid[r+i][c] = rune(answer[i])
+		}
+	}
+	for idx := range questions {
+		q := &questions[idx]
+		if q.Row > 0 || q.Col > 0 {
+			continue
+		}
+		ans := q.Answer
+		if q.IsAcross {
+			placed := false
+			for r := 0; r < height && !placed; r++ {
+				for c := 0; c < width && !placed; c++ {
+					if fitsAcross(ans, r, c) {
+						placeAcross(ans, r, c)
+						q.Row = r
+						q.Col = c
+						placed = true
+					}
+				}
+			}
+			if !placed {
+				q.Row = 0
+				q.Col = 0
+			}
+		} else {
+			placed := false
+			for r := 0; r < height && !placed; r++ {
+				for c := 0; c < width && !placed; c++ {
+					if fitsDown(ans, r, c) {
+						placeDown(ans, r, c)
+						q.Row = r
+						q.Col = c
+						placed = true
+					}
+				}
+			}
+			if !placed {
+				q.Row = 0
+				q.Col = 0
+			}
+		}
+	}
+	return questions
+}
+
 func (h *LevelHandler) ImportLevels(c echo.Context) error {
 	var req ImportLevelsRequest
 	if err := c.Bind(&req); err != nil {
@@ -136,6 +230,7 @@ func (h *LevelHandler) ImportLevels(c echo.Context) error {
 				Col:      q.Col,
 			})
 		}
+		questions = autoLayoutQuestions(questions, 15, 15)
 
 		level := entity.Level{
 			Name:      l.Title,
