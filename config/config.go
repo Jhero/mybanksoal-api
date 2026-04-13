@@ -9,9 +9,10 @@ import (
 )
 
 type Config struct {
-	App      AppConfig      `mapstructure:"app"`
-	Database DatabaseConfig `mapstructure:"database"`
-	JWT      JWTConfig      `mapstructure:"jwt"`
+	App       AppConfig       `mapstructure:"app"`
+	Database  DatabaseConfig  `mapstructure:"database"`
+	JWT       JWTConfig       `mapstructure:"jwt"`
+	Crossword CrosswordConfig `mapstructure:"crossword"`
 }
 
 type AppConfig struct {
@@ -33,6 +34,11 @@ type DatabaseConfig struct {
 type JWTConfig struct {
 	Secret     string `mapstructure:"secret"`
 	ExpireHour int    `mapstructure:"expire_hour"`
+}
+
+type CrosswordConfig struct {
+	Width  int `mapstructure:"width"`
+	Height int `mapstructure:"height"`
 }
 
 func LoadConfig() *Config {
@@ -60,6 +66,8 @@ func LoadConfig() *Config {
 	viper.BindEnv("database.sslmode", "DATABASE_SSLMODE")
 	viper.BindEnv("jwt.secret", "JWT_SECRET")
 	viper.BindEnv("jwt.expire_hour", "JWT_EXPIRE_HOUR")
+	viper.BindEnv("crossword.width", "CROSSWORD_WIDTH")
+	viper.BindEnv("crossword.height", "CROSSWORD_HEIGHT")
 
 	// Set defaults
 	// viper.SetDefault("app.name", "MyBankSoal API")
@@ -76,6 +84,8 @@ func LoadConfig() *Config {
 
 	// viper.SetDefault("jwt.secret", "secret_key")
 	// viper.SetDefault("jwt.expire_hour", 24)
+	viper.SetDefault("crossword.width", 15)
+	viper.SetDefault("crossword.height", 10)
 
 	if err := viper.ReadInConfig(); err != nil {
 		// It's okay if config file is not found, we might rely on env vars

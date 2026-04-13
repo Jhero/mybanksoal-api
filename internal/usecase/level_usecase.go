@@ -1,6 +1,7 @@
 package usecase
 
 import (
+	"github.com/jovan/mybanksoal-api/config"
 	"github.com/jovan/mybanksoal-api/internal/entity"
 	"github.com/jovan/mybanksoal-api/internal/repository"
 )
@@ -14,14 +15,25 @@ type LevelUseCase interface {
 	DeleteLevel(id uint) error
 	SubmitLevel(userID, levelID uint, answers map[int]string) (*entity.UserLevelScore, error)
 	GetLeaderboard(offset, limit int) ([]repository.LeaderboardEntry, int64, error)
+	AutoFillLevelsFromQuestionBank() (map[string]interface{}, error)
 }
 
 type levelUseCase struct {
-	repo repository.LevelRepository
+	repo                  repository.LevelRepository
+	questionRepo          repository.QuestionRepository
+	crosswordQuestionRepo repository.CrosswordQuestionRepository
+	crosswordWidth        int
+	crosswordHeight       int
 }
 
-func NewLevelUseCase(repo repository.LevelRepository) LevelUseCase {
-	return &levelUseCase{repo}
+func NewLevelUseCase(repo repository.LevelRepository, questionRepo repository.QuestionRepository, crosswordQuestionRepo repository.CrosswordQuestionRepository, cfg *config.Config) LevelUseCase {
+	return &levelUseCase{
+		repo:                  repo,
+		questionRepo:          questionRepo,
+		crosswordQuestionRepo: crosswordQuestionRepo,
+		crosswordWidth:        cfg.Crossword.Width,
+		crosswordHeight:       cfg.Crossword.Height,
+	}
 }
 
 func (u *levelUseCase) GetLevels(offset, limit int) ([]entity.Level, int64, error) {

@@ -1,9 +1,15 @@
 package usecase
 
 import (
+	"errors"
+	"fmt"
+	"strings"
+
 	"github.com/jovan/mybanksoal-api/internal/entity"
 	"github.com/jovan/mybanksoal-api/internal/repository"
 )
+
+var ErrCrosswordPlacement = errors.New("invalid crossword placement")
 
 type CrosswordQuestionUseCase interface {
 	CreateQuestion(question *entity.CrosswordQuestion) error
@@ -22,7 +28,16 @@ func NewCrosswordQuestionUseCase(repo repository.CrosswordQuestionRepository) Cr
 }
 
 func (u *crosswordQuestionUseCase) CreateQuestion(question *entity.CrosswordQuestion) error {
-	return u.repo.Create(question)
+	if err := u.repo.Create(question); err != nil {
+		if errors.Is(err, repository.ErrCrosswordPlacement) {
+			msg := err.Error()
+			prefix := repository.ErrCrosswordPlacement.Error() + ": "
+			msg = strings.TrimPrefix(msg, prefix)
+			return fmt.Errorf("%w: %s", ErrCrosswordPlacement, msg)
+		}
+		return err
+	}
+	return nil
 }
 
 func (u *crosswordQuestionUseCase) GetQuestions(levelID uint, offset, limit int) ([]entity.CrosswordQuestion, int64, error) {
@@ -71,6 +86,12 @@ func (u *crosswordQuestionUseCase) UpdateQuestion(id uint, updates map[string]in
 	}
 
 	if err := u.repo.Update(question); err != nil {
+		if errors.Is(err, repository.ErrCrosswordPlacement) {
+			msg := err.Error()
+			prefix := repository.ErrCrosswordPlacement.Error() + ": "
+			msg = strings.TrimPrefix(msg, prefix)
+			return nil, fmt.Errorf("%w: %s", ErrCrosswordPlacement, msg)
+		}
 		return nil, err
 	}
 	return question, nil

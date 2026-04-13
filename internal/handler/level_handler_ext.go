@@ -52,3 +52,11 @@ func (h *LevelHandler) GetLeaderboard(c echo.Context) error {
 
 	return response.SuccessWithPagination(c, http.StatusOK, "Leaderboard fetched successfully", leaderboard, page, limit, total)
 }
+
+func (h *LevelHandler) AutoFillLevels(c echo.Context) error {
+	result, err := h.useCase.AutoFillLevelsFromQuestionBank()
+	if err != nil {
+		return response.Error(c, http.StatusInternalServerError, "Failed to auto-fill levels", err.Error())
+	}
+	return response.Success(c, http.StatusOK, "Levels auto-filled successfully", result)
+}

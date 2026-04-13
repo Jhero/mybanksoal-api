@@ -117,16 +117,16 @@ m = r.sub == p.sub && keyMatch2(r.obj, p.obj) && r.act == p.act
 	userRepo := repository.NewUserRepository(db)
 	questionRepo := repository.NewQuestionRepository(db)
 	levelRepo := repository.NewLevelRepository(db)
-	crosswordQuestionRepo := repository.NewCrosswordQuestionRepository(db)
+	crosswordQuestionRepo := repository.NewCrosswordQuestionRepository(db, cfg)
 
 	userUseCase := usecase.NewUserUseCase(userRepo, cfg)
 	questionUseCase := usecase.NewQuestionUseCase(questionRepo)
-	levelUseCase := usecase.NewLevelUseCase(levelRepo)
+	levelUseCase := usecase.NewLevelUseCase(levelRepo, questionRepo, crosswordQuestionRepo, cfg)
 	crosswordQuestionUseCase := usecase.NewCrosswordQuestionUseCase(crosswordQuestionRepo)
 
 	userHandler := handler.NewUserHandler(userUseCase)
 	questionHandler := handler.NewQuestionHandler(questionUseCase)
-	levelHandler := handler.NewLevelHandler(levelUseCase)
+	levelHandler := handler.NewLevelHandler(levelUseCase, cfg)
 	crosswordQuestionHandler := handler.NewCrosswordQuestionHandler(crosswordQuestionUseCase)
 
 	// 6. Setup Echo
@@ -203,6 +203,8 @@ m = r.sub == p.sub && keyMatch2(r.obj, p.obj) && r.act == p.act
 	
 	api.POST("/crosswords/levels/:id/submit", levelHandler.SubmitLevel)
 	api.GET("/crosswords/leaderboard", levelHandler.GetLeaderboard)
+	api.POST("/crosswords/autofill", levelHandler.AutoFillLevels)
+	api.GET("/crosswords/autofill", levelHandler.AutoFillLevels)
 
 	// Crossword Question Routes
 	api.GET("/crosswords/questions", crosswordQuestionHandler.GetAll)

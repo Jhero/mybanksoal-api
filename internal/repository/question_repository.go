@@ -11,6 +11,7 @@ type QuestionRepository interface {
 	Delete(id uint) error
 	FindByID(id uint) (*entity.Question, error)
 	FindAll(offset, limit int) ([]entity.Question, int64, error)
+	UpdateStatuses(ids []uint, status entity.QuestionStatus) error
 }
 
 type questionRepository struct {
@@ -62,4 +63,13 @@ func (r *questionRepository) FindAll(offset, limit int) ([]entity.Question, int6
 		return nil, 0, err
 	}
 	return questions, total, nil
+}
+
+func (r *questionRepository) UpdateStatuses(ids []uint, status entity.QuestionStatus) error {
+	if len(ids) == 0 {
+		return nil
+	}
+	return r.db.Model(&entity.Question{}).
+		Where("id IN ?", ids).
+		Update("status", status).Error
 }

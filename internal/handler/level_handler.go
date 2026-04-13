@@ -1,9 +1,14 @@
 package handler
 
 import (
+	"fmt"
 	"net/http"
+	"sort"
 	"strconv"
 
+	"strings"
+
+	"github.com/jovan/mybanksoal-api/config"
 	"github.com/jovan/mybanksoal-api/internal/entity"
 	"github.com/jovan/mybanksoal-api/internal/usecase"
 	"github.com/jovan/mybanksoal-api/pkg/response"
@@ -11,11 +16,17 @@ import (
 )
 
 type LevelHandler struct {
-	useCase usecase.LevelUseCase
+	useCase          usecase.LevelUseCase
+	crosswordWidth   int
+	crosswordHeight  int
 }
 
-func NewLevelHandler(u usecase.LevelUseCase) *LevelHandler {
-	return &LevelHandler{u}
+func NewLevelHandler(u usecase.LevelUseCase, cfg *config.Config) *LevelHandler {
+	return &LevelHandler{
+		useCase:         u,
+		crosswordWidth:  cfg.Crossword.Width,
+		crosswordHeight: cfg.Crossword.Height,
+	}
 }
 
 // GetLevels returns all levels with their crosswords
@@ -127,88 +138,181 @@ type ImportLevelsRequest struct {
 	Levels []ImportLevelItem `json:"levels"`
 }
 
-func autoLayoutQuestions(questions []entity.CrosswordQuestion, width, height int) []entity.CrosswordQuestion {
+func autoLayoutQuestions(questions []entity.CrosswordQuestion, width, height int) ([]entity.CrosswordQuestion, error) {
+	fmt.Printf("AutoLayout called with %d questions\n", len(questions))
+
+	// 1. Sort questions by length (descending) to place longer words first
+	sort.Slice(questions, func(i, j int) bool {
+		return len(questions[i].Answer) > len(questions[j].Answer)
+	})
+
+	// Helper to normalize answer (uppercase, no spaces)
+	normalize := func(s string) string {
+		return strings.ToUpper(strings.ReplaceAll(s, " ", ""))
+	}
+
 	grid := make([][]rune, height)
 	for i := range grid {
 		grid[i] = make([]rune, width)
 	}
-	fitsAcross := func(answer string, r, c int) bool {
-		if c+len(answer) > width {
-			return false
-		}
-		for i := 0; i < len(answer); i++ {
-			ch := rune(answer[i])
-			cell := grid[r][c+i]
-			if cell != 0 && cell != ch {
+
+	placed := make([]*entity.CrosswordQuestion, 0)
+
+	// Helper: fits checks if word fits at (r, c) with direction (isAcross)
+	fits := func(word string, r, c int, isAcross bool) bool {
+		normWord := normalize(word)
+		// Boundary check
+		if isAcross {
+			if c < 0 || c+len(normWord) > width {
 				return false
 			}
-		}
-		return true
-	}
-	placeAcross := func(answer string, r, c int) {
-		for i := 0; i < len(answer); i++ {
-			grid[r][c+i] = rune(answer[i])
-		}
-	}
-	fitsDown := func(answer string, r, c int) bool {
-		if r+len(answer) > height {
-			return false
-		}
-		for i := 0; i < len(answer); i++ {
-			ch := rune(answer[i])
-			cell := grid[r+i][c]
-			if cell != 0 && cell != ch {
+			if r < 0 || r >= height {
 				return false
-			}
-		}
-		return true
-	}
-	placeDown := func(answer string, r, c int) {
-		for i := 0; i < len(answer); i++ {
-			grid[r+i][c] = rune(answer[i])
-		}
-	}
-	for idx := range questions {
-		q := &questions[idx]
-		if q.Row > 0 || q.Col > 0 {
-			continue
-		}
-		ans := q.Answer
-		if q.IsAcross {
-			placed := false
-			for r := 0; r < height && !placed; r++ {
-				for c := 0; c < width && !placed; c++ {
-					if fitsAcross(ans, r, c) {
-						placeAcross(ans, r, c)
-						q.Row = r
-						q.Col = c
-						placed = true
-					}
-				}
-			}
-			if !placed {
-				q.Row = 0
-				q.Col = 0
 			}
 		} else {
-			placed := false
-			for r := 0; r < height && !placed; r++ {
-				for c := 0; c < width && !placed; c++ {
-					if fitsDown(ans, r, c) {
-						placeDown(ans, r, c)
-						q.Row = r
-						q.Col = c
-						placed = true
+			if r < 0 || r+len(normWord) > height {
+				return false
+			}
+			if c < 0 || c >= width {
+				return false
+			}
+		}
+
+		// Check each cell
+		for i, char := range normWord {
+			var cellR, cellC int
+			if isAcross {
+				cellR, cellC = r, c+i
+			} else {
+				cellR, cellC = r+i, c
+			}
+
+			currentCell := grid[cellR][cellC]
+			if currentCell != 0 {
+				// Collision check: must match char
+				if currentCell != rune(char) {
+					return false
+				}
+			} else {
+				// Empty cell check: check neighbors for unintended adjacency
+				if isAcross {
+					if (cellR > 0 && grid[cellR-1][cellC] != 0) || (cellR < height-1 && grid[cellR+1][cellC] != 0) {
+						return false
+					}
+				} else {
+					if (cellC > 0 && grid[cellR][cellC-1] != 0) || (cellC < width-1 && grid[cellR][cellC+1] != 0) {
+						return false
 					}
 				}
 			}
-			if !placed {
-				q.Row = 0
-				q.Col = 0
+		}
+
+		// Check ends (before first char and after last char)
+		if isAcross {
+			if c > 0 && grid[r][c-1] != 0 {
+				return false
+			}
+			if c+len(normWord) < width && grid[r][c+len(normWord)] != 0 {
+				return false
+			}
+		} else {
+			if r > 0 && grid[r-1][c] != 0 {
+				return false
+			}
+			if r+len(normWord) < height && grid[r+len(normWord)][c] != 0 {
+				return false
 			}
 		}
+
+		return true
 	}
-	return questions
+
+	place := func(q *entity.CrosswordQuestion, r, c int, isAcross bool) {
+		q.Row = r
+		q.Col = c
+		q.IsAcross = isAcross
+		normWord := normalize(q.Answer)
+		fmt.Printf("Placing '%s' at (%d, %d) Across:%v\n", normWord, r, c, isAcross)
+		for i, char := range normWord {
+			if isAcross {
+				grid[r][c+i] = rune(char)
+			} else {
+				grid[r+i][c] = rune(char)
+			}
+		}
+		placed = append(placed, q)
+	}
+
+	// Place first word at center
+	if len(questions) > 0 {
+		first := &questions[0]
+		normFirst := normalize(first.Answer)
+		r := height / 2
+		c := (width - len(normFirst)) / 2
+		if c < 0 {
+			c = 0
+		}
+		place(first, r, c, true)
+	}
+
+	// Try to place remaining words
+	for i := 1; i < len(questions); i++ {
+		q := &questions[i]
+		normQ := normalize(q.Answer)
+		bestScore := -1
+		bestR, bestC, bestIsAcross := -1, -1, false
+
+		// Try intersecting with placed words
+		for _, p := range placed {
+			normP := normalize(p.Answer)
+			// Check intersection between q (candidate) and p (placed)
+			for j, charQ := range normQ {
+				for k, charP := range normP {
+					if charQ == charP {
+						// Potential intersection at p's k-th char
+						// If p is Across, q must be Down
+						var r, c int
+						var isAcross bool
+
+						if p.IsAcross {
+							// p is at (p.Row, p.Col). Intersection is (p.Row, p.Col+k).
+							// q (Down) needs its j-th char at this intersection.
+							// So q starts at (p.Row-j, p.Col+k).
+							r = p.Row - j
+							c = p.Col + k
+							isAcross = false
+						} else {
+							// p is Down at (p.Row, p.Col). Intersection is (p.Row+k, p.Col).
+							// q (Across) needs its j-th char at this intersection.
+							// So q starts at (p.Row+k, p.Col-j).
+							r = p.Row + k
+							c = p.Col - j
+							isAcross = true
+						}
+
+						if fits(q.Answer, r, c, isAcross) {
+							// Score this position
+							score := 1
+							if score > bestScore {
+								bestScore = score
+								bestR, bestC, bestIsAcross = r, c, isAcross
+							}
+						}
+					}
+				}
+			}
+		}
+
+		if bestR != -1 {
+			place(q, bestR, bestC, bestIsAcross)
+		} else {
+			// Failed to place with intersection.
+			// Since we require intersection for valid crossword, this is an error.
+			return nil, fmt.Errorf("failed to place '%s': no valid intersection found", q.Answer)
+		}
+	}
+
+	return questions, nil
 }
 
 func (h *LevelHandler) ImportLevels(c echo.Context) error {
@@ -230,7 +334,11 @@ func (h *LevelHandler) ImportLevels(c echo.Context) error {
 				Col:      q.Col,
 			})
 		}
-		questions = autoLayoutQuestions(questions, 15, 15)
+		var err error
+		questions, err = autoLayoutQuestions(questions, h.crosswordWidth, h.crosswordHeight)
+		if err != nil {
+			return response.Error(c, http.StatusBadRequest, fmt.Sprintf("Auto-layout failed for level '%s'", l.Title), err.Error())
+		}
 
 		level := entity.Level{
 			Name:      l.Title,

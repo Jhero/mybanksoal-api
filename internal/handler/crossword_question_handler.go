@@ -1,6 +1,7 @@
 package handler
 
 import (
+	"errors"
 	"net/http"
 	"strconv"
 
@@ -20,13 +21,13 @@ func NewCrosswordQuestionHandler(u usecase.CrosswordQuestionUseCase) *CrosswordQ
 
 // swagger:model CreateCrosswordQuestionRequest
 type CreateCrosswordQuestionRequest struct {
-	LevelID     uint   `json:"level_id" validate:"required"`
-	Number      int    `json:"number" validate:"required"`
-	Clue        string `json:"clue" validate:"required"`
-	Answer      string `json:"answer" validate:"required"`
+	LevelID     uint   `json:"level_id"`
+	Number      int    `json:"number"`
+	Clue        string `json:"clue"`
+	Answer      string `json:"answer"`
 	IsAcross    bool   `json:"isAcross"`
-	Row         int    `json:"row" validate:"required"`
-	Col         int    `json:"col" validate:"required"`
+	Row         *int   `json:"row"`
+	Col         *int   `json:"col"`
 	QuestionsID *uint  `json:"questions_id"`
 }
 
@@ -48,18 +49,38 @@ func (h *CrosswordQuestionHandler) Create(c echo.Context) error {
 		return response.Error(c, http.StatusBadRequest, "Invalid request", err.Error())
 	}
 
+	if req.LevelID == 0 || req.Number <= 0 {
+		return response.Error(c, http.StatusBadRequest, "Invalid request", "level_id and number are required")
+	}
+	if req.QuestionsID == nil && (req.Clue == "" || req.Answer == "") {
+		return response.Error(c, http.StatusBadRequest, "Invalid request", "either questions_id must be provided, or both clue and answer must be provided")
+	}
+
+	row := -1
+	col := -1
+	if (req.Row == nil) != (req.Col == nil) {
+		return response.Error(c, http.StatusBadRequest, "Invalid request", "row and col must be provided together")
+	}
+	if req.Row != nil && req.Col != nil {
+		row = *req.Row
+		col = *req.Col
+	}
+
 	question := &entity.CrosswordQuestion{
 		LevelID:     req.LevelID,
 		Number:      req.Number,
 		Clue:        req.Clue,
 		Answer:      req.Answer,
 		IsAcross:    req.IsAcross,
-		Row:         req.Row,
-		Col:         req.Col,
+		Row:         row,
+		Col:         col,
 		QuestionsID: req.QuestionsID,
 	}
 
 	if err := h.useCase.CreateQuestion(question); err != nil {
+		if errors.Is(err, usecase.ErrCrosswordPlacement) {
+			return response.Error(c, http.StatusBadRequest, "Invalid crossword question placement", err.Error())
+		}
 		return response.Error(c, http.StatusInternalServerError, "Failed to create question", err.Error())
 	}
 
@@ -119,6 +140,9 @@ func (h *CrosswordQuestionHandler) Update(c echo.Context) error {
 
 	question, err := h.useCase.UpdateQuestion(uint(id), req)
 	if err != nil {
+		if errors.Is(err, usecase.ErrCrosswordPlacement) {
+			return response.Error(c, http.StatusBadRequest, "Invalid crossword question placement", err.Error())
+		}
 		return response.Error(c, http.StatusInternalServerError, "Failed to update question", err.Error())
 	}
 
