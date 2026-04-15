@@ -221,7 +221,6 @@ func (u *levelUseCase) compactLevelLayout(levelID uint) error {
 	return u.crosswordQuestionRepo.UpdatePlacements(relayout)
 }
 
-
 func isAutoFillPlacementError(err error) bool {
 	return errors.Is(err, repository.ErrCrosswordPlacement) || strings.Contains(err.Error(), "no valid intersection found")
 }
@@ -242,11 +241,13 @@ func appendAutoFillError(items []map[string]interface{}, level entity.Level, que
 }
 
 func (u *levelUseCase) AutoFillLevelsFromQuestionBank() (map[string]interface{}, error) {
+	targetQuestionsPerLevel := 25
+
 	usedIDs, err := u.crosswordQuestionRepo.ListUsedQuestionIDs()
 	if err != nil {
 		return nil, err
 	}
-	if err := u.questionRepo.UpdateStatuses(usedIDs, entity.StatusUnpublish); err != nil {
+	if err := u.questionRepo.UpdateStatuses(usedIDs, entity.StatusPublish); err != nil {
 		return nil, err
 	}
 	used := make(map[uint]struct{}, len(usedIDs))
@@ -287,6 +288,7 @@ func (u *levelUseCase) AutoFillLevelsFromQuestionBank() (map[string]interface{},
 	skippedDuplicateAnswers := 0
 	skippedEmptyAnswers := 0
 	skippedTooLong := 0
+	skippedNotPublished := 0
 	{
 		offset := 0
 		limit := 200
@@ -300,6 +302,10 @@ func (u *levelUseCase) AutoFillLevelsFromQuestionBank() (map[string]interface{},
 				if q.DeletedAt.Valid {
 					continue
 				}
+				if q.Status == entity.StatusUnpublish {
+					skippedNotPublished++
+					continue
+				}
 				if _, ok := used[q.ID]; ok {
 					skippedUsedIDs++
 					continue
@@ -309,7 +315,7 @@ func (u *levelUseCase) AutoFillLevelsFromQuestionBank() (map[string]interface{},
 					skippedEmptyAnswers++
 					continue
 				}
-				if len(norm) > 15 {
+				if len(norm) > u.crosswordWidth && len(norm) > u.crosswordHeight {
 					skippedTooLong++
 					continue
 				}
@@ -341,10 +347,43 @@ func (u *levelUseCase) AutoFillLevelsFromQuestionBank() (map[string]interface{},
 		if err != nil {
 			return nil, err
 		}
+		if len(levels) == 0 {
+			break
+		}
 		for _, level := range levels {
 			levelsProcessed++
 			if len(pool) == 0 {
 				break
+			}
+
+			working := make([]entity.CrosswordQuestion, len(level.Questions))
+			copy(working, level.Questions)
+
+			originalByID := make(map[uint]entity.CrosswordQuestion, len(level.Questions))
+			for _, cq := range level.Questions {
+				originalByID[cq.ID] = cq
+			}
+
+			needsPlacementUpdate := false
+			if len(working) > 0 {
+				relayout, err := compactAutoLayoutQuestions(working, u.crosswordWidth, u.crosswordHeight)
+				if err != nil {
+					if isAutoFillPlacementError(err) {
+						errorItems = appendAutoFillError(errorItems, level, nil, "", err)
+						continue
+					} else {
+						return nil, err
+					}
+				}
+				working = relayout
+				for _, cq := range working {
+					if original, ok := originalByID[cq.ID]; ok {
+						if original.Row != cq.Row || original.Col != cq.Col || original.IsAcross != cq.IsAcross || original.Number != cq.Number {
+							needsPlacementUpdate = true
+							break
+						}
+					}
+				}
 			}
 
 			maxNumber := 0
@@ -359,9 +398,13 @@ func (u *levelUseCase) AutoFillLevelsFromQuestionBank() (map[string]interface{},
 			nextNumber := maxNumber + 1
 
 			addedForLevel := 0
-			for addedForLevel < 25 && len(pool) > 0 {
-				progress := false
-				for i := 0; i < len(pool) && addedForLevel < 25; {
+			needForLevel := targetQuestionsPerLevel - len(level.Questions)
+			if needForLevel < 0 {
+				needForLevel = 0
+			}
+			for addedForLevel < needForLevel && len(pool) > 0 {
+				placedOne := false
+				for i := 0; i < len(pool) && addedForLevel < needForLevel; {
 					c := pool[i]
 					if _, ok := used[c.ID]; ok {
 						pool[i] = pool[len(pool)-1]
@@ -370,65 +413,94 @@ func (u *levelUseCase) AutoFillLevelsFromQuestionBank() (map[string]interface{},
 					}
 
 					qid := c.ID
-					cq := &entity.CrosswordQuestion{
+					tentative := make([]entity.CrosswordQuestion, len(working)+1)
+					copy(tentative, working)
+					tentative[len(working)] = entity.CrosswordQuestion{
 						LevelID:     level.ID,
 						Number:      nextNumber,
-						IsAcross:    true,
-						Row:         -1,
-						Col:         -1,
+						Answer:      c.Answer,
 						QuestionsID: &qid,
 					}
 
-					err := u.crosswordQuestionRepo.Create(cq)
-					if err == nil {
-						if err := u.compactLevelLayout(level.ID); err != nil {
-							if delErr := u.crosswordQuestionRepo.Delete(cq.ID); delErr != nil {
-								return nil, delErr
-							}
-							if isAutoFillPlacementError(err) {
-								skippedCount++
-								errorItems = appendAutoFillError(errorItems, level, &c.ID, c.Answer, err)
-								i++
-								continue
-							}
-							return nil, err
+					layout, err := compactAutoLayoutQuestions(tentative, u.crosswordWidth, u.crosswordHeight)
+					if err != nil {
+						if isAutoFillPlacementError(err) {
+							skippedCount++
+							errorItems = appendAutoFillError(errorItems, level, &c.ID, c.Answer, err)
+							i++
+							continue
 						}
-
-						used[c.ID] = struct{}{}
-						newlyUsedIDs = append(newlyUsedIDs, c.ID)
-						createdCount++
-						addedForLevel++
-						nextNumber++
-						progress = true
-
-						pool[i] = pool[len(pool)-1]
-						pool = pool[:len(pool)-1]
-						continue
+						return nil, err
 					}
 
-					if isAutoFillPlacementError(err) {
-						skippedCount++
-						errorItems = appendAutoFillError(errorItems, level, &c.ID, c.Answer, err)
-						i++
-						continue
+					var placed entity.CrosswordQuestion
+					found := false
+					for _, q := range layout {
+						if q.Number == nextNumber {
+							placed = q
+							found = true
+							break
+						}
 					}
-					return nil, err
+					if !found {
+						return nil, fmt.Errorf("autofill: missing placed question number %d", nextNumber)
+					}
+
+					cq := &entity.CrosswordQuestion{
+						LevelID:     level.ID,
+						Number:      nextNumber,
+						IsAcross:    placed.IsAcross,
+						Row:         placed.Row,
+						Col:         placed.Col,
+						QuestionsID: &qid,
+					}
+					if err := u.crosswordQuestionRepo.Create(cq); err != nil {
+						if isAutoFillPlacementError(err) {
+							skippedCount++
+							errorItems = appendAutoFillError(errorItems, level, &c.ID, c.Answer, err)
+							i++
+							continue
+						}
+						return nil, err
+					}
+
+					for idx := range layout {
+						if layout[idx].Number == nextNumber {
+							layout[idx].ID = cq.ID
+							layout[idx].LevelID = level.ID
+							layout[idx].QuestionsID = &qid
+							layout[idx].Answer = c.Answer
+							break
+						}
+					}
+
+					working = layout
+					needsPlacementUpdate = true
+					used[c.ID] = struct{}{}
+					newlyUsedIDs = append(newlyUsedIDs, c.ID)
+					createdCount++
+					addedForLevel++
+					nextNumber++
+					placedOne = true
+
+					pool[i] = pool[len(pool)-1]
+					pool = pool[:len(pool)-1]
+					continue
 				}
-				if !progress {
+
+				if !placedOne {
 					break
+				}
+			}
+
+			if needsPlacementUpdate && len(working) > 0 {
+				if err := u.crosswordQuestionRepo.UpdatePlacements(working); err != nil {
+					return nil, err
 				}
 			}
 
 			if addedForLevel > 0 {
 				levelsUpdated++
-			} else if len(level.Questions) > 0 {
-				if err := u.compactLevelLayout(level.ID); err != nil {
-					if isAutoFillPlacementError(err) {
-						errorItems = appendAutoFillError(errorItems, level, nil, "", err)
-					} else {
-						return nil, err
-					}
-				}
 			}
 		}
 		levelOffset += levelLimit
@@ -436,7 +508,7 @@ func (u *levelUseCase) AutoFillLevelsFromQuestionBank() (map[string]interface{},
 			break
 		}
 	}
-	if err := u.questionRepo.UpdateStatuses(newlyUsedIDs, entity.StatusUnpublish); err != nil {
+	if err := u.questionRepo.UpdateStatuses(newlyUsedIDs, entity.StatusPublish); err != nil {
 		return nil, err
 	}
 
@@ -447,6 +519,7 @@ func (u *levelUseCase) AutoFillLevelsFromQuestionBank() (map[string]interface{},
 		"skipped_duplicate_answers": skippedDuplicateAnswers,
 		"skipped_empty_answers":     skippedEmptyAnswers,
 		"skipped_too_long":          skippedTooLong,
+		"skipped_not_published":     skippedNotPublished,
 		"levels_processed":          levelsProcessed,
 		"levels_updated":            levelsUpdated,
 		"created":                   createdCount,
